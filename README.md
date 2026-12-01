@@ -1,107 +1,57 @@
-# Decentralized Multi-Agent Path Planning and Goal Assignment with Large Language Models
+# Can LLM Agents Coordinate Without Negotiation?
 
-## Overview
+Code and data for **"Can LLM Agents Coordinate Without Negotiation? Evidence from Decentralized Goal Assignment"** (D. Sinishaw, E. Meriaux, G. Dudek), submitted to the AAAI 2027 Workshop on Multi-Agent Collaboration. Preprint: [arXiv:2611.36814](https://arxiv.org/abs/2611.36814).
 
-This project investigates the challenge of **decentralized goal assignment** and path planning for multiple agents in grid-world environments with obstacles. The focus is on developing, benchmarking, and analyzing strategies that enable a team of agents to coordinate efficiently—assigning unique goals to each agent while minimizing overall completion time.
+This repository extends [Decentralized Multi-Agent Goal Assignment for Path Planning using Large Language Models](https://arxiv.org/abs/2510.23824) (Ismayilov, Meriaux, Wen, Dudek, 2025). In that work, agents on a grid rank goals with an LLM and a fixed rule (lowest agent ID wins) settles every conflict. **We replace that rule with a game the agents play themselves.**
 
-We compare **classic heuristics**, **optimal centralized solvers**, **human strategies**, and, most notably, **Large Language Model (LLM)-based agents** (e.g., GPT-4, LLaVA) for their ability to solve the multi-agent goal assignment problem under decentralized conditions.
+## What we added
 
----
+- **Game-theoretic conflict resolution** ([`game_theory/`](game_theory/README.md)). When two or more agents want the same goal, each agent independently asks its own copy of the LLM "which agent should take it?", with no communication. Each conflict is a common-interest matching game, so we can measure both whether agents agree and whether their choice is good for the team. After two rounds without agreement, a fair coin decides.
+- **Local open-weight models through Ollama** (`core/request.py`), replacing the OpenAI-only backend.
+- **A 100-map benchmark** (`game_theory/make_eval_maps.py`): 100 seeded random 20 × 20 worlds with 2–6 agents.
+- **Paired controls.** Each model's own goal rankings are replayed with the original rule, so the comparison isolates the conflict method.
+- **Prompt variants** for the conflict game (`--prompt-variant`), including variant C, which removes a bias toward whichever agent is listed first.
 
-## Features
+## Results
 
-The completed **100 worlds × 5 trials** benchmark, including seven models,
-paired rule controls, raw reasoning/conflict/movement logs, and Excel/CSV tables,
-is available in [experiments/c_coin_100x5_20261117](experiments/c_coin_100x5_20261117/README.md).
+100 worlds × 5 trials for seven models (7,500 trials). Mean team finishing time in steps (lower is better); the optimal assignment averages **13.17**.
 
-* **Multi-agent grid-world simulation** (configurable grid size, obstacles, agents, goals)
-* **Decentralized assignment protocols** with minimal communication (goal ranking exchange only)
-* **Automated evaluation** of human, heuristic, LLM, and optimal assignment strategies
-* **Rich agent inputs**: grid visualization, distance tables, structured scenario prompts
-* **Comprehensive metrics**: makespan (completion time), optimality gap, conflict resolution effectiveness, collisions
-* **Modular Python codebase** for reproducible experiments
+| Model | Original rule | Our conflict game |
+|---|---:|---:|
+| Gemma4 E4B | 14.37 | **13.74** |
+| Gemma4 12B | 14.06 | **13.78** |
+| Phi-4 14B | 15.26 | **14.26** |
+| Ministral 3 8B | 16.21 | **14.77** |
+| Qwen2.5-VL 7B | 18.13 | **15.37** |
+| Llama3.2 3B | 18.16 | **17.07** |
+| Llama3.1 8B | 18.26 | **17.36** |
 
----
+The conflict game beats the rule for every model. Full tables, raw logs and checksums are in [`experiments/c_coin_100x5_20261117/`](experiments/c_coin_100x5_20261117/README.md).
 
-## How It Works
+## Quick start
 
-* Each scenario places \$k\$ agents and \$k\$ goals on an \$N \times N\$ grid with randomly placed obstacles.
-* **Agents** must assign themselves to goals **without centralized negotiation**, sharing only their ranked goal preferences. Final assignments are determined via a fixed conflict-resolution rule (e.g., agent index priority).
-* Once assigned, agents plan shortest collision-free paths (BFS) to their goals.
-* Agents receive a structured prompt (for LLMs/humans) or distance data (for baselines) describing the scenario.
-* **Performance is measured by the number of steps required until all agents reach their goals (makespan), as well as their gap from the optimal solution.**
+```bash
+pip install -r requirements.txt
+ollama pull gemma4:12b
+export LLM_BACKEND=ollama OLLAMA_MODEL=gemma4:12b   # set both, or rankings go to OpenAI
 
----
-
-## Coordination Strategies Implemented
-
-1. **Greedy Assignment:** Each agent chooses its closest available goal; ties resolved by index.
-2. **Random Assignment:** Agents assigned to goals randomly.
-3. **Optimal (Ground Truth):** Centralized brute-force search provides a lower bound on makespan for comparison.
-4. **LLM Agents:** Each agent receives a grid image and detailed prompt (via GPT-4, LLaVA, or similar), generates a ranked goal list, and assignments are finalized based on all agents' submitted rankings.
-5. **Human Agents:** Human participants interact with the same visual/structured input as LLMs to assign agents to goals.
-
----
-
-## Example Research Questions
-
-* Can LLM agents, when given structured input and prompt guidance, match or outperform traditional heuristic methods in decentralized goal assignment?
-* How sensitive is LLM performance to the structure and detail of prompt information (e.g., explicit distance tables)?
-* How does team size and environment complexity affect the scalability of different coordination strategies?
-
----
-
-## Technology Stack
-
-* Python (core simulation, agent logic)
-* OpenAI GPT-4.1, LLaVA, Ollama (LLM API access)
-* Pydantic (for output parsing)
-* Matplotlib (visualization)
-* YAML (scenario/config management)
-
----
-
-## File Structure
-
-```
-project-root/
-├── core/           # Core environment, plotting, pathfinding, LLM interface
-├── configs/        # YAML scenario files (easy/medium/hard)
-├── agents/         # Heuristic, LLM, human agent implementations
-├── tasks/          # Evaluation drivers (eval.py, eval_final.py, ...)
-├── figures/        # Paper figure generation scripts
-└── utils/          # Human-study and Ollama-specific utilities
+python -m game_theory.make_eval_maps                # the 100 maps, in configs/eval/
+python -m game_theory.eval_game --decider llm  --game matching --prompt-variant C --config-dir configs/eval --yes
+python -m game_theory.eval_game --decider rule --game matching --config-dir configs/eval --trials 1 --yes
 ```
 
----
+See [`game_theory/RUN_100_MAPS.md`](game_theory/RUN_100_MAPS.md) for the full procedure.
 
-## Getting Started
+## Layout
 
-1. **Install requirements** (`pip install -r requirements.txt`)
-2. **Configure scenarios** using YAML files in `/configs`
-3. **Run experiments** with agents (see tasks/eval\_final.py)
-4. **Compare and visualize** results (see core/plot\_human\_cases.py, figures/plot\_results\_per\_agent.py, etc.)
+```
+game_theory/   NEW: conflict games, LLM player, evaluation, map generation
+experiments/   NEW: published 100-world benchmark data
+core/          Environment, BFS pathfinding, prompts, LLM requests (Ollama added)
+agents/        Original heuristic and LLM agents
+tasks/         Original evaluation scripts
+```
 
----
+## Credits
 
-## Research Outcomes
-
-* **LLM-based agents** (GPT-4.1) using explicit distance tables and structured prompts achieve near-optimal performance and outperform traditional heuristics in decentralized goal assignment.
-* LLMs are highly sensitive to the quality and structure of input prompts.
-* Provides a new benchmark for evaluating language-based, human, and heuristic strategies in decentralized multi-agent coordination.
-
----
-
-MIT License.
-All code and data are provided for academic and research use.
-
----
-
-## Project Contributors
-
-* Murad Ismayilov
-* Edwin Meriaux
-* Shuo Wen
-* Gregory Dudek
-
-Center for Intelligent Machines (CIM) Laboratory, McGill University
+Original framework: Murad Ismayilov, Edwin Meriaux, Shuo Wen and Gregory Dudek. Game-theoretic extension: Deborah Sinishaw, Edwin Meriaux and Gregory Dudek. Mobile Robotics Lab, Centre for Intelligent Machines, McGill University. MIT License.
